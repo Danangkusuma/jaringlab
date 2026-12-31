@@ -3439,4 +3439,341 @@
         });
     })();
 
+
+    // --- Draw Area (Gedung A / B ala Cisco), Global Esc & Validasi IP Ketat ---
+    let shapes = [];
+
+    function isStrictValidIpv4(ip) {
+        const s = String(ip || '').trim();
+        if (!s) return true;
+        const parts = s.split('.');
+        if (parts.length !== 4) return false;
+        for (const p of parts) {
+            if (!/^\d{1,3}$/.test(p)) return false;
+            const n = Number(p);
+            if (n < 0 || n > 255) return false;
+        }
+        return true;
+    }
+
+    function showNodeIpError(msg) {
+        const box = document.getElementById('nodeIpError');
+        if (!box) return;
+        if (!msg) {
+            box.classList.add('hidden');
+            box.textContent = '';
+        } else {
+            box.classList.remove('hidden');
+            box.textContent = msg;
+        }
+    }
+
+    const _nodeFormEl = document.getElementById('nodeForm') || document.querySelector('#nodeModal form');
+    if (_nodeFormEl) {
+        _nodeFormEl.addEventListener('submit', (e) => {
+            const ipVal = (document.getElementById('nodeIp')?.value || '').trim();
+            const gwVal = (document.getElementById('nodeGw')?.value || '').trim();
+            const dnsVal = (document.getElementById('nodeDns')?.value || '').trim();
+
+            if (ipVal && !isStrictValidIpv4(ipVal)) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                showNodeIpError(`IP tidak valid atau belum lengkap ("${ipVal}"). Contoh: 192.168.10.10`);
+                log(`[ERROR] Simpan dibatalkan: format IP tidak lengkap (${ipVal}).`);
+                return;
+            }
+            if (gwVal && !isStrictValidIpv4(gwVal)) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                showNodeIpError(`Default Gateway tidak valid atau belum lengkap ("${gwVal}"). Contoh: 192.168.10.1`);
+                log(`[ERROR] Simpan dibatalkan: format Gateway tidak lengkap (${gwVal}).`);
+                return;
+            }
+            if (dnsVal && !isStrictValidIpv4(dnsVal)) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                showNodeIpError(`DNS Server tidak valid atau belum lengkap ("${dnsVal}"). Contoh: 192.168.10.50`);
+                log(`[ERROR] Simpan dibatalkan: format DNS tidak lengkap (${dnsVal}).`);
+                return;
+            }
+            showNodeIpError('');
+        }, true);
+    }
+
+    ['nodeIp', 'nodeGw', 'nodeDns'].forEach(id => {
+        document.getElementById(id)?.addEventListener('input', () => showNodeIpError(''));
+    });
+
+    window.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        const modals = ['nodeModal', 'speedtestModal', 'browserModal', 'desktopModal', 'portPickerModal'];
+        let closedAny = false;
+        modals.forEach(mid => {
+            const m = document.getElementById(mid);
+            if (m && !m.classList.contains('hidden')) {
+                m.classList.add('hidden');
+                closedAny = true;
+            }
+        });
+        const ctxMenu = document.getElementById('contextMenu');
+        if (ctxMenu && !ctxMenu.classList.contains('hidden')) {
+            ctxMenu.classList.add('hidden');
+            closedAny = true;
+        }
+        if (closedAny) {
+            showNodeIpError('');
+            return;
+        }
+        if (typeof mode !== 'undefined' && mode !== 'select' && typeof setMode === 'function') {
+            setMode('select');
+            updateDrawToolbarVisibility();
+            log('Kembali ke mode Select (Esc).');
+        }
+    });
+
+    const JARINGLAB_SHAPES_KEY = 'jaringlab_shapes_v1';
+    const drawToolBar = document.getElementById('drawToolBar');
+    const drawShapeSelect = document.getElementById('drawShapeSelect');
+    const drawColorInput = document.getElementById('drawColorInput');
+    const drawLabelInput = document.getElementById('drawLabelInput');
+    const btnDraw = document.getElementById('btnDraw');
+    let drawActive = false;
+    let drawStart = null;
+    let previewEl = null;
+
+    function loadShapes() {
+        try {
+            const raw = localStorage.getItem(JARINGLAB_SHAPES_KEY);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (Array.isArray(parsed)) shapes = parsed;
+            }
+        } catch (err) { shapes = []; }
+    }
+    function saveShapes() {
+        try {
+            localStorage.setItem(JARINGLAB_SHAPES_KEY, JSON.stringify(shapes));
+        } catch (err) { /* ignore */ }
+    }
+    loadShapes();
+
+    function updateDrawToolbarVisibility() {
+        const isDraw = drawActive || (typeof mode !== 'undefined' && mode === 'draw');
+        drawToolBar?.classList.toggle('hidden', !isDraw);
+        btnDraw?.classList.toggle('active', isDraw);
+    }
+
+    function activateDrawMode() {
+        drawActive = true;
+        if (typeof setMode === 'function') setMode('draw');
+        updateDrawToolbarVisibility();
+        log('Mode Draw aktif: drag di kanvas untuk menggambar area (Esc untuk kembali ke Select).');
+    }
+
+    function deactivateDrawMode() {
+        drawActive = false;
+        drawStart = null;
+        if (previewEl) { previewEl.remove(); previewEl = null; }
+        if (typeof setMode === 'function' && mode === 'draw') setMode('select');
+        updateDrawToolbarVisibility();
+    }
+
+    btnDraw?.addEventListener('click', () => {
+        if (drawActive) deactivateDrawMode();
+        else activateDrawMode();
+    });
+    document.getElementById('btnDrawDone')?.addEventListener('click', deactivateDrawMode);
+
+    document.querySelectorAll('.dtb-swatch').forEach(sw => {
+        sw.addEventListener('click', () => {
+            if (drawColorInput) drawColorInput.value = sw.dataset.color || '#3b82f6';
+        });
+    });
+
+    document.querySelectorAll('[data-mode]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            if (drawActive && btn.dataset.mode !== 'draw') {
+                drawActive = false;
+                updateDrawToolbarVisibility();
+            }
+        });
+    });
+
+    const _drawSvg = document.getElementById('canvas') || document.querySelector('svg#workspace, main svg');
+
+    function getSvgCoords(svgEl, clientX, clientY) {
+        if (svgEl && svgEl.createSVGPoint && svgEl.getScreenCTM) {
+            const pt = svgEl.createSVGPoint();
+            pt.x = clientX;
+            pt.y = clientY;
+            const ctm = svgEl.getScreenCTM();
+            if (ctm) {
+                const p = pt.matrixTransform(ctm.inverse());
+                return { x: Math.round(p.x), y: Math.round(p.y) };
+            }
+        }
+        const rect = svgEl.getBoundingClientRect();
+        return { x: Math.round(clientX - rect.left), y: Math.round(clientY - rect.top) };
+    }
+
+    function buildShapeElement(NS, s, isPreview) {
+        const g = document.createElementNS(NS, 'g');
+        g.setAttribute('class', 'jl-shape-item' + (!isPreview && typeof mode !== 'undefined' && mode === 'delete' ? ' deletable' : ''));
+        const fill = s.color + '24';
+        const stroke = s.color;
+
+        if (s.kind === 'rect') {
+            const x = Math.min(s.x1, s.x2);
+            const y = Math.min(s.y1, s.y2);
+            const w = Math.max(8, Math.abs(s.x2 - s.x1));
+            const h = Math.max(8, Math.abs(s.y2 - s.y1));
+            const r = document.createElementNS(NS, 'rect');
+            r.setAttribute('x', String(x));
+            r.setAttribute('y', String(y));
+            r.setAttribute('width', String(w));
+            r.setAttribute('height', String(h));
+            r.setAttribute('rx', '8');
+            r.setAttribute('fill', fill);
+            r.setAttribute('stroke', stroke);
+            r.setAttribute('stroke-width', '2');
+            r.setAttribute('stroke-dasharray', '6 4');
+            g.appendChild(r);
+            if (s.label) {
+                const t = document.createElementNS(NS, 'text');
+                t.setAttribute('x', String(x + 10));
+                t.setAttribute('y', String(y + 18));
+                t.setAttribute('fill', stroke);
+                t.setAttribute('class', 'jl-shape-label');
+                t.textContent = s.label;
+                g.appendChild(t);
+            }
+        } else if (s.kind === 'ellipse') {
+            const cx = (s.x1 + s.x2) / 2;
+            const cy = (s.y1 + s.y2) / 2;
+            const rx = Math.max(8, Math.abs(s.x2 - s.x1) / 2);
+            const ry = Math.max(8, Math.abs(s.y2 - s.y1) / 2);
+            const el = document.createElementNS(NS, 'ellipse');
+            el.setAttribute('cx', String(cx));
+            el.setAttribute('cy', String(cy));
+            el.setAttribute('rx', String(rx));
+            el.setAttribute('ry', String(ry));
+            el.setAttribute('fill', fill);
+            el.setAttribute('stroke', stroke);
+            el.setAttribute('stroke-width', '2');
+            el.setAttribute('stroke-dasharray', '6 4');
+            g.appendChild(el);
+            if (s.label) {
+                const t = document.createElementNS(NS, 'text');
+                t.setAttribute('x', String(cx));
+                t.setAttribute('y', String(cy - ry + 18));
+                t.setAttribute('text-anchor', 'middle');
+                t.setAttribute('fill', stroke);
+                t.setAttribute('class', 'jl-shape-label');
+                t.textContent = s.label;
+                g.appendChild(t);
+            }
+        } else {
+            const ln = document.createElementNS(NS, 'line');
+            ln.setAttribute('x1', String(s.x1));
+            ln.setAttribute('y1', String(s.y1));
+            ln.setAttribute('x2', String(s.x2));
+            ln.setAttribute('y2', String(s.y2));
+            ln.setAttribute('stroke', stroke);
+            ln.setAttribute('stroke-width', '3');
+            g.appendChild(ln);
+            if (s.label) {
+                const t = document.createElementNS(NS, 'text');
+                t.setAttribute('x', String((s.x1 + s.x2) / 2));
+                t.setAttribute('y', String((s.y1 + s.y2) / 2 - 8));
+                t.setAttribute('text-anchor', 'middle');
+                t.setAttribute('fill', stroke);
+                t.setAttribute('class', 'jl-shape-label');
+                t.textContent = s.label;
+                g.appendChild(t);
+            }
+        }
+        return g;
+    }
+
+    function renderShapesLayer() {
+        if (!_drawSvg) return;
+        const old = _drawSvg.querySelector('#jlShapesLayer');
+        if (old) old.remove();
+        const NS = 'http://www.w3.org/2000/svg';
+        const layer = document.createElementNS(NS, 'g');
+        layer.setAttribute('id', 'jlShapesLayer');
+
+        shapes.forEach((s, idx) => {
+            const g = buildShapeElement(NS, s, false);
+            g.addEventListener('click', (ev) => {
+                if (typeof mode !== 'undefined' && mode === 'delete') {
+                    ev.stopPropagation();
+                    shapes.splice(idx, 1);
+                    saveShapes();
+                    renderShapesLayer();
+                    log(`Area "${s.label || s.kind}" dihapus.`);
+                }
+            });
+            layer.appendChild(g);
+        });
+        _drawSvg.insertBefore(layer, _drawSvg.firstChild);
+    }
+
+    if (_drawSvg) {
+        _drawSvg.addEventListener('mousedown', (e) => {
+            if (!drawActive || e.button !== 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            drawStart = getSvgCoords(_drawSvg, e.clientX, e.clientY);
+        }, true);
+
+        window.addEventListener('mousemove', (e) => {
+            if (!drawActive || !drawStart || !_drawSvg) return;
+            const cur = getSvgCoords(_drawSvg, e.clientX, e.clientY);
+            if (previewEl) previewEl.remove();
+            const NS = 'http://www.w3.org/2000/svg';
+            previewEl = buildShapeElement(NS, {
+                kind: drawShapeSelect?.value || 'rect',
+                color: drawColorInput?.value || '#3b82f6',
+                label: (drawLabelInput?.value || '').trim(),
+                x1: drawStart.x, y1: drawStart.y,
+                x2: cur.x, y2: cur.y
+            }, true);
+            _drawSvg.appendChild(previewEl);
+        });
+
+        window.addEventListener('mouseup', (e) => {
+            if (!drawActive || !drawStart || !_drawSvg) return;
+            const end = getSvgCoords(_drawSvg, e.clientX, e.clientY);
+            if (previewEl) { previewEl.remove(); previewEl = null; }
+            const dist = Math.hypot(end.x - drawStart.x, end.y - drawStart.y);
+            if (dist >= 12) {
+                const newShape = {
+                    kind: drawShapeSelect?.value || 'rect',
+                    color: drawColorInput?.value || '#3b82f6',
+                    label: (drawLabelInput?.value || '').trim(),
+                    x1: drawStart.x, y1: drawStart.y,
+                    x2: end.x, y2: end.y
+                };
+                shapes.push(newShape);
+                saveShapes();
+                renderShapesLayer();
+                log(`Area "${newShape.label || newShape.kind}" digambar.`);
+            }
+            drawStart = null;
+        });
+
+        window.addEventListener('keydown', (e) => {
+            if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+            if (e.key.toLowerCase() === 'g') activateDrawMode();
+        });
+
+        const _origRenderShapes = render;
+        render = function() {
+            _origRenderShapes();
+            renderShapesLayer();
+        };
+        renderShapesLayer();
+    }
+
 })();
