@@ -32,7 +32,7 @@
                             <span class="lp-cli-prompt">$</span>
                             <span id="lpTypewriter" class="lp-cli-text"></span><span class="lp-caret" aria-hidden="true"></span>
                         </div>
-                        <h1 class="lp-h1">Simulator topologi jaringan langsung di browser.</h1>
+                        <h1 class="lp-h1">Simulator topologi jaringan <span class="lp-h1-accent">langsung di browser.</span></h1>
                         <p class="lp-lead">
                             Susun perangkat, pilih port kabel secara spesifik (Ethernet, Coaxial, Fiber, Serial),
                             atur IP/subnet, DHCP, DNS, FTP, dan routing RIP/Static—tanpa instalasi aplikasi berat.
@@ -784,6 +784,22 @@
         </div>
         <input type="text" id="drawLabelInput" class="dtb-input" placeholder="Label (mis. Gedung A)">
         <button type="button" class="cfb-btn" id="btnDrawDone" title="Kembali ke Select (Esc)">Selesai</button>
+    </div>
+
+    <!-- Pemberitahuan Khusus Desktop / Mode Situs Desktop -->
+    <div id="desktopOnlyGate" class="desktop-gate hidden" role="dialog" aria-modal="true" aria-labelledby="desktopGateTitle">
+        <div class="dg-card">
+            <div class="dg-kicker">DESKTOP ONLY</div>
+            <h2 id="desktopGateTitle" class="dg-title">Kanvas JaringLab dirancang untuk layar Desktop / PC.</h2>
+            <p class="dg-desc">
+                Di layar HP ukuran standar, area kerja kabel dan panel konfigurasi port akan terlalu sempit.
+                Buka lewat <b>Laptop/PC</b>, atau aktifkan <b>Situs Desktop (Desktop Site)</b> di menu browser HP Anda.
+            </p>
+            <div class="dg-actions">
+                <button type="button" class="lp-btn-dark" id="btnGateBackHome">Kembali ke Beranda</button>
+                <button type="button" class="lp-btn-outline" id="btnGateForceOpen">Tetap Buka Kanvas</button>
+            </div>
+        </div>
     </div>
 
 </body>

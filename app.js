@@ -3776,4 +3776,42 @@
         renderShapesLayer();
     }
 
+
+    // --- Desktop-Only Gate saat masuk ke kanvas dari HP ---
+    const desktopOnlyGate = document.getElementById('desktopOnlyGate');
+    let forceMobileCanvas = false;
+
+    function isSmallScreenDevice() {
+        return window.innerWidth < 900;
+    }
+
+    function updateDesktopGate() {
+        if (!desktopOnlyGate) return;
+        const screen = document.getElementById('homeScreen');
+        const inCanvas = screen && screen.classList.contains('hidden');
+        const shouldBlock = inCanvas && isSmallScreenDevice() && !forceMobileCanvas;
+        desktopOnlyGate.classList.toggle('hidden', !shouldBlock);
+    }
+
+    const _origHideHomeForGate = hideHome;
+    hideHome = function() {
+        _origHideHomeForGate();
+        updateDesktopGate();
+    };
+
+    const _origShowHomeForGate = showHome;
+    showHome = function() {
+        desktopOnlyGate?.classList.add('hidden');
+        _origShowHomeForGate();
+    };
+
+    document.getElementById('btnGateBackHome')?.addEventListener('click', () => {
+        showHome();
+    });
+    document.getElementById('btnGateForceOpen')?.addEventListener('click', () => {
+        forceMobileCanvas = true;
+        desktopOnlyGate?.classList.add('hidden');
+    });
+    window.addEventListener('resize', updateDesktopGate);
+
 })();
